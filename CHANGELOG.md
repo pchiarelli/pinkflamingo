@@ -5,7 +5,16 @@ Todas as mudanças relevantes deste projeto são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/)
 e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [0.0.2] - 2026-06-17
+## [1.0.1+4] - 2026-12-15
+
+### Alterado
+
+- **iOS:** versão mínima passa de 13.0 para 15.0 (exigência do Xcode atual).
+- **iOS:** `ITSAppUsesNonExemptEncryption = false` no `Info.plist`, para o
+  App Store Connect não pedir a declaração de criptografia a cada build.
+- Novo build no TestFlight (o build 3 expirou após 90 dias).
+
+## [1.0.1] - 2026-06-17
 
 ### Corrigido
 

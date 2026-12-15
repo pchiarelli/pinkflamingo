@@ -1,7 +1,7 @@
 name: pink_flamingo
 description: App de catálogo, kits e pedidos da Pink Flamingo (decoração de festas).
 publish_to: "none"
-version: 0.0.2+2
+version: 1.0.1+4
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
