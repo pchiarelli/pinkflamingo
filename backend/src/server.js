@@ -8,6 +8,8 @@ import { router } from './routes.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3333;
+// Só o nginx fala com o app (127.0.0.1); HOST=0.0.0.0 para abrir de propósito.
+const HOST = process.env.HOST || '127.0.0.1';
 
 initSchema();
 
@@ -34,6 +36,6 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || 500).json({ error: err.message || 'Erro interno.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`🦩 Pink Flamingo API rodando em http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`🦩 Pink Flamingo API rodando em http://${HOST}:${PORT}`);
 });
