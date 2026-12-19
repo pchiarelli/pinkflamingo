@@ -11,6 +11,7 @@ import {
   maxAdminSessions,
 } from './auth.js';
 import { buildPixPayload } from './pix.js';
+import { estourou, quantos, zerar } from './limite.js';
 
 // Recebedor Pix: salvo no banco (editável pelo painel), com fallback p/ env.
 function pixConfig() {
@@ -25,11 +26,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export const router = Router();
 
 // ---- Image upload (multer → disk) -----------------------------------------
+const EXT_IMAGEM = {
+  'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+  '.jpg': '.jpg', '.jpeg': '.jpg', '.png': '.png', '.webp': '.webp', '.gif': '.gif',
+};
+const extDe = (nome) => (extname(String(nome || '')).toLowerCase());
 const storage = multer.diskStorage({
   destination: join(__dirname, '..', 'uploads'),
+  // Nome gerado aqui, com extensão fixa pelo tipo: o nome enviado não decide
+  // como o arquivo é servido (revisão de segurança 19/12/2026).
   filename: (_req, file, cb) => {
-    const safe = file.originalname.toLowerCase().replace(/[^a-z0-9.]+/g, '-');
-    cb(null, `${Date.now()}-${safe}`);
+    const ext = EXT_IMAGEM[file.mimetype] || EXT_IMAGEM[extDe(file.originalname)] || '.jpg';
+    cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 10)}${ext}`);
   },
 });
 const upload = multer({
@@ -39,9 +47,10 @@ const upload = multer({
     // Accept by mimetype, but also fall back to the file extension: some
     // clients send images as application/octet-stream when they don't set
     // an explicit content type, and we don't want to silently drop those.
-    const okMime = /image\/(jpe?g|png|webp|gif)/.test(file.mimetype);
+    // Extensão de imagem SEMPRE; o tipo pode vir genérico (octet-stream) do app.
+    const okMime = /^image\/(jpe?g|png|webp|gif)$/.test(file.mimetype) || file.mimetype === 'application/octet-stream';
     const okExt = /\.(jpe?g|png|webp|gif)$/i.test(file.originalname);
-    cb(null, okMime || okExt);
+    cb(null, okMime && okExt);
   },
 });
 
@@ -50,14 +59,32 @@ function imageUrl(req, filename) {
 }
 
 // ---- Auth ------------------------------------------------------------------
+function senhaFraca(s) {
+  s = String(s || '');
+  if (s.length < 10) return 'A nova senha deve ter ao menos 10 caracteres.';
+  if (/^(pinkflamingo|admin|123456)/i.test(s)) return 'Escolha uma senha diferente da padrão.';
+  return null;
+}
+
+// Limite de senha errada: 5 por IP e 10 por usuário em 15 min → 429 por 15 min.
+const JANELA_LOGIN = 15 * 60e3;
 router.post('/auth/login', (req, res) => {
   const { username, password } = req.body || {};
+  const kIp = `login-ip:${req.ip}`;
+  const kUser = `login-user:${String(username || '').trim().toLowerCase()}`;
+  if (quantos(kIp, JANELA_LOGIN) >= 5 || quantos(kUser, JANELA_LOGIN) >= 10) {
+    console.warn(`[login] bloqueado ip=${req.ip}`);
+    return res.status(429).json({ error: 'Muitas tentativas. Tente de novo em 15 minutos.' });
+  }
   const admin = db
     .prepare('SELECT * FROM admins WHERE username = ?')
     .get(username || '');
-  if (!admin || !bcrypt.compareSync(password || '', admin.password_hash)) {
+  if (!admin || !bcrypt.compareSync(String(password || ''), admin.password_hash)) {
+    estourou(kIp, 5, JANELA_LOGIN); estourou(kUser, 10, JANELA_LOGIN);
+    console.warn(`[login] senha errada ip=${req.ip}`);
     return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
   }
+  zerar(kIp);
   // Origem do login: campo explícito do cliente, senão deduz pelo User-Agent.
   // O app Flutter usa o http do Dart (UA "Dart/... (dart:io)"); o painel roda
   // no navegador. Assim funciona sem precisar recompilar o app.
@@ -75,9 +102,8 @@ router.post('/auth/logout', requireAdmin, (req, res) => {
 
 router.post('/auth/change-password', requireAdmin, (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!newPassword || newPassword.length < 4) {
-    return res.status(400).json({ error: 'A nova senha deve ter ao menos 4 caracteres.' });
-  }
+  const erroSenha = senhaFraca(newPassword);
+  if (erroSenha) return res.status(400).json({ error: erroSenha });
   const admin = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.admin.id);
   if (!admin || !bcrypt.compareSync(currentPassword || '', admin.password_hash)) {
     return res.status(401).json({ error: 'Senha atual incorreta.' });
@@ -105,9 +131,8 @@ router.put('/auth/account', requireAdmin, (req, res) => {
   }
   let hash = admin.password_hash;
   if (newPassword) {
-    if (newPassword.length < 4) {
-      return res.status(400).json({ error: 'A nova senha deve ter ao menos 4 caracteres.' });
-    }
+    const erroSenha = senhaFraca(newPassword);
+    if (erroSenha) return res.status(400).json({ error: erroSenha });
     hash = bcrypt.hashSync(newPassword, 10);
   }
   db.prepare('UPDATE admins SET username = ?, password_hash = ? WHERE id = ?')
@@ -252,7 +277,7 @@ router.post('/products', requireAdmin, upload.single('image'), (req, res) => {
       .prepare(
         'INSERT INTO products (name, price, category, image_url, rev) VALUES (?, ?, ?, ?, ?)',
       )
-      .run(name, Number(price) || 0, category, url, version);
+      .run(name, Math.max(0, Number(price) || 0), category, url, version);
     return info.lastInsertRowid;
   });
   res.status(201).json(
@@ -264,7 +289,7 @@ router.put('/products/:id', requireAdmin, upload.single('image'), (req, res) => 
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Produto não encontrado.' });
   const name = req.body.name ?? existing.name;
-  const price = req.body.price != null ? Number(req.body.price) : existing.price;
+  const price = req.body.price != null ? Math.max(0, Number(req.body.price) || 0) : existing.price;
   const category = req.body.category ?? existing.category;
   const url = req.file ? imageUrl(req, req.file.filename) : existing.image_url;
   tx(() => {
@@ -312,30 +337,45 @@ router.delete('/kits/:id', requireAdmin, (req, res) => {
 
 // ---- Orders ----------------------------------------------------------------
 // Customers can create an order (public). Listing/managing is admin-only.
+// Pedido público (app do cliente): só produto do catálogo, quantidade inteira
+// de 1 a 999, até 50 itens, e no máximo 20 pedidos por IP por hora
+// (revisão de segurança 19/12/2026: aceitava preço e quantidade negativos).
 router.post('/orders', (req, res) => {
   const { customerName = '', eventDate = null, items = [] } = req.body || {};
+  if (estourou(`pedido-ip:${req.ip}`, 20, 3600e3)) {
+    return res.status(429).json({ error: 'Muitos pedidos. Tente mais tarde.' });
+  }
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
+    return res.status(400).json({ error: 'O pedido precisa ter de 1 a 50 itens.' });
+  }
+  if (String(customerName).length > 120) return res.status(400).json({ error: 'Nome muito longo.' });
+  if (eventDate != null && eventDate !== '' && !/^\d{4}-\d{2}-\d{2}/.test(String(eventDate))) {
+    return res.status(400).json({ error: 'Data do evento inválida.' });
+  }
+  const findProduct = db.prepare(
+    'SELECT name, price FROM products WHERE id = ? AND deleted_at IS NULL',
+  );
+  const linhas = [];
+  for (const it of items) {
+    const current = it && it.productId != null ? findProduct.get(it.productId) : null;
+    const qtd = Number(it && it.quantity);
+    if (!current) return res.status(400).json({ error: 'Produto não encontrado no catálogo.' });
+    if (!Number.isInteger(qtd) || qtd < 1 || qtd > 999) {
+      return res.status(400).json({ error: 'Quantidade deve ser de 1 a 999.' });
+    }
+    // Preço e nome SEMPRE do banco, nunca do app.
+    linhas.push([it.productId, current.name, current.price, qtd]);
+  }
   const id = tx(() => {
     const info = db
       .prepare('INSERT INTO orders (customer_name, event_date) VALUES (?, ?)')
-      .run(customerName, eventDate);
+      .run(String(customerName).trim(), eventDate || null);
     const orderId = info.lastInsertRowid;
     const insItem = db.prepare(
       `INSERT INTO order_items (order_id, product_id, name, price, quantity)
        VALUES (?, ?, ?, ?, ?)`,
     );
-    const findProduct = db.prepare(
-      'SELECT name, price FROM products WHERE id = ? AND deleted_at IS NULL',
-    );
-    for (const it of items) {
-      // Authoritative pricing: if we know the product, ALWAYS use the current
-      // DB price/name — never trust the value sent by the client. This keeps
-      // the recorded order correct even if the app showed a stale price.
-      const current = it.productId != null ? findProduct.get(it.productId) : null;
-      const name = current ? current.name : it.name;
-      const price = current ? current.price : (Number(it.price) || 0);
-      insItem.run(orderId, it.productId ?? null, name, price,
-        Number(it.quantity) || 1);
-    }
+    for (const [pid, name, price, qtd] of linhas) insItem.run(orderId, pid, name, price, qtd);
     return orderId;
   });
   res.status(201).json(getOrder(id));
