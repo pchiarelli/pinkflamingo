@@ -58,7 +58,12 @@ else
 fi
 
 # ===== 6. pm2 (start na 1ª vez, restart nas próximas) =====
-if pm2 describe "$APP_NAME" >/dev/null 2>&1; then
+# No exodus o app roda pelo systemd com usuário próprio (19/12/2026): só reinicia.
+if [ -f /etc/systemd/system/pinkflamingo.service ]; then
+  echo "==> systemctl restart pinkflamingo"
+  sudo /usr/local/sbin/permissoes-por-sistema >/dev/null
+  sudo systemctl restart pinkflamingo
+elif pm2 describe "$APP_NAME" >/dev/null 2>&1; then
   echo "==> pm2 restart $APP_NAME"
   pm2 restart "$APP_NAME" --update-env
 else
