@@ -39,7 +39,7 @@ if [ ! -f "$ENV_FILE" ]; then
 PORT=$PORT
 DB_PATH=$DATA_DIR/data.sqlite
 JWT_SECRET=$(openssl rand -hex 32)
-ADMIN_PASSWORD=pinkflamingo
+ADMIN_PASSWORD=$(openssl rand -hex 12)
 PIX_NAME=Pink Flamingo
 PIX_CITY=Sao Paulo
 PIX_KEY=

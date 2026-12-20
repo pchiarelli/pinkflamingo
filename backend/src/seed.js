@@ -56,9 +56,15 @@ function run() {
     for (const k of KITS) insKit.run(k);
 
     // Default admin
-    const admin = db.prepare('SELECT id FROM admins WHERE username = ?').get('admin');
+    // Só cria se não houver NENHUMA conta (ela pode ter sido renomeada) e nunca
+    // com senha padrão.
+    const admin = db.prepare('SELECT id FROM admins LIMIT 1').get();
     if (!admin) {
-      const hash = bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'pinkflamingo', 10);
+      const senha = process.env.ADMIN_PASSWORD || '';
+      if (senha.length < 10 || senha === 'pinkflamingo') {
+        throw new Error('Defina ADMIN_PASSWORD no .env com 10 caracteres ou mais antes do seed.');
+      }
+      const hash = bcrypt.hashSync(senha, 10);
       db.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)')
         .run('admin', hash);
     }
@@ -68,7 +74,6 @@ function run() {
   const c = db.prepare('SELECT COUNT(*) AS n FROM categories').get().n;
   const k = db.prepare('SELECT COUNT(*) AS n FROM kits').get().n;
   console.log(`Seed OK → ${n} produtos, ${c} categorias, ${k} kits.`);
-  console.log('Admin: usuário "admin" / senha "' + (process.env.ADMIN_PASSWORD || 'pinkflamingo') + '"');
 }
 
 run();

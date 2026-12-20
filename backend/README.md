@@ -12,8 +12,8 @@ npm run seed     # cria/popula data.sqlite (448 produtos, 12 categorias, 16 kits
 npm start        # http://localhost:3333
 ```
 
-Admin padrão: **admin / pinkflamingo** (mude com `ADMIN_PASSWORD=... npm run seed`,
-ou pelo botão **"Trocar senha"** no painel web).
+Admin: usuário `admin`, com a senha definida em `ADMIN_PASSWORD` no `.env` antes do
+primeiro `npm run seed` (10+ caracteres). Depois, troque no painel, em **Conta admin**.
 Variáveis: `PORT`, `DB_PATH`, `JWT_SECRET`, `ADMIN_PASSWORD`.
 
 ## Painel web de admin
