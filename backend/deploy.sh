@@ -106,4 +106,4 @@ fi
 echo ""
 echo "==> Pronto!"
 echo "    API:    https://$HOSTNAME/api/health"
-echo "    Painel: https://$HOSTNAME/admin   (admin / pinkflamingo — troque a senha)"
+echo "    Painel: https://$HOSTNAME/admin   (usuário admin; senha inicial em ADMIN_PASSWORD no .env)"

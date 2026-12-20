@@ -30,7 +30,7 @@ cat > .env <<EOF
 PORT=3333
 DB_PATH=/home/pietro/pinkflamingo/data/data.sqlite
 JWT_SECRET=$(openssl rand -hex 32)
-ADMIN_PASSWORD=pinkflamingo
+ADMIN_PASSWORD=<10+ caracteres>
 PIX_NAME=Pink Flamingo
 PIX_CITY=Sao Paulo
 PIX_KEY=
